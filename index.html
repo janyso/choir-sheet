@@ -73,9 +73,33 @@
       padding: 14px; cursor: pointer; transition: 0.15s;
     }
     .card:hover { background: var(--card-hover); border-color: var(--primary); }
+    .card-top {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;
+    }
     .card-badge {
       display: inline-block; font-size: 11px; padding: 3px 8px; border-radius: 999px;
-      background: rgba(37, 99, 235, 0.2); color: #93c5fd; margin-bottom: 8px;
+      background: rgba(37, 99, 235, 0.2); color: #93c5fd; margin-bottom: 0;
+    }
+    .delete-btn {
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+      flex-shrink: 0;
+    }
+    .delete-btn:hover {
+      background: rgba(239, 68, 68, 0.3);
+      color: #fee2e2;
+      border-color: #f87171;
+    }
+    .delete-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
     .card-title { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
     .card-meta { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -260,7 +284,17 @@
       msg.textContent = '';
       grid.innerHTML = filtered.map(item => `
         <div class="card" onclick='openViewer(${JSON.stringify(item).replace(/'/g, "&#39;")})'>
-          <span class="card-badge">${escapeHtml(item.category || '주일예배')}</span>
+          <div class="card-top">
+            <span class="card-badge">${escapeHtml(item.category || '주일예배')}</span>
+            <button
+              type="button"
+              class="delete-btn"
+              data-id="${escapeHtml(item.id || '')}"
+              data-file-id="${escapeHtml(item.fileId || '')}"
+              data-title="${escapeHtml(item.title || '')}"
+              onclick="deleteSheet(event, this.dataset.id, this.dataset.fileId, this.dataset.title)"
+            >삭제</button>
+          </div>
           <div class="card-title">${escapeHtml(item.title)}</div>
           <div class="card-meta">
             작곡: ${escapeHtml(item.composer || '-')} · 편곡: ${escapeHtml(item.arranger || '-')}
@@ -268,6 +302,49 @@
           ${item.lyrics ? `<div class="card-lyrics">${escapeHtml(item.lyrics)}</div>` : ''}
         </div>
       `).join('');
+    }
+
+    async function deleteSheet(event, id, fileId, title) {
+      // 카드 클릭(악보 열기) 이벤트와 겹치지 않도록 방지
+      event.stopPropagation();
+
+      if (!confirm(`"${title}" 악보를 정말 삭제하시겠습니까?\n(구글 드라이브 파일은 휴지통으로 이동합니다.)`)) {
+        return;
+      }
+
+      const btn = event.currentTarget || event.target;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '삭제 중...';
+      }
+
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'delete',
+            id: id,
+            fileId: fileId
+          })
+        });
+        const result = await res.json();
+
+        if (result.status === 'ok') {
+          alert('삭제되었습니다.');
+          loadSheets();
+        } else {
+          alert('삭제 실패: ' + (result.message || '알 수 없는 오류'));
+        }
+      } catch (err) {
+        alert('삭제 요청 중 오류가 발생했습니다.');
+        console.error(err);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '삭제';
+        }
+      }
     }
 
     function escapeHtml(str) {
