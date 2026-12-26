@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#2563eb">
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js');
+    });
+  }
+</script>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>찬양대 악보함 (SATB) - 프로토타입</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'sans-serif'],
+            serif: ['"Noto Serif KR"', 'serif'],
+          },
+          colors: {
+            navy: {
+              50: '#f0f4f8',
+              100: '#d9e2ec',
+              600: '#243b53',
+              700: '#102a43',
+              800: '#0b1d2e',
+              900: '#06121e',
+            },
+            parchment: '#fcfaf5',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 터치 및 스타일러스 필기 최적화 */
+    body {
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .touch-none-canvas {
+      touch-action: none;
+    }
+    /* 스크롤바 깔끔하게 처리 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 9999px;
+    }
+    .dark ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+    }
+    /* 악보 종이 질감 그림자 */
+    .score-sheet-shadow {
+      box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.12), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+    }
+    .dark .score-sheet-shadow {
+      box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.55);
+    }
+    /* 메트로놈 비트 펄스 애니메이션 */
+    @keyframes beatPulse {
+      0% { transform: scale(1); }
+      30% { transform: scale(1.35); }
+      100% { transform: scale(1); }
+    }
+    .beat-active {
+      animation: beatPulse 0.18s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- 숨겨진 파일 업로드 인풋 (JPG, PNG, PDF) -->
+  <input type="file" id="fileUploadInput" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
+
+  <!-- 토스트 메시지 컨테이너 -->
+  <div id="toastContainer" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ================= 상단 앱 바 (Top App Bar) ================= -->
+  <header id="topAppBar" class="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-3 z-30 transition-all duration-200">
+    <!-- 좌측: 앱 로고 & 타이틀 -->
+    <div class="flex items-center gap-2.5 shrink-0">
+      <div class="w-9 h-9 rounded-xl bg-indigo-700 dark:bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+        </svg>
+      </div>
+      <div class="hidden sm:block">
+        <h1 class="text-base font-bold leading-tight tracking-tight text-slate-900 dark:text-white">찬양대 악보함 <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md ml-0.5">SATB</span></h1>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-none mt-0.5">갤럭시 탭 최적화 • 4부 합창 뷰어</p>
+      </div>
+    </div>
+
+    <!-- 중앙: 내비게이션 탭 (Material 3 Segmented Style) -->
+    <nav class="flex items-center bg-slate-100 dark:bg-slate-800/80 p-1 rounded-2xl border border-slate-200/70 dark:border-slate-700/70">
+      <button data-tab="library" class="nav-tab-btn px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+        <span>라이브러리</span>
+      </button>
+      <button data-tab="setlist" class="nav-tab-btn px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span>예배 순서</span>
+      </button>
+      <button data-tab="viewer" class="nav-tab-btn px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+        <span>악보 뷰어</span>
+      </button>
+    </nav>
+
+    <!-- 우측: 빠른 검색, 파일 추가, 테마 전환 -->
+    <div class="flex items-center gap-2">
+      <div class="relative hidden lg:block w-56">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/></svg>
+        <input id="searchInput" type="text" placeholder="곡명, 작곡가, 조성, 장..." class="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-indigo-500 rounded-xl outline-none text-slate-800 dark:text-slate-100 placeholder-slate-400" />
+      </div>
+
+      <button id="uploadBtn" class="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        <span class="hidden sm:inline">악보 추가</span>
+      </button>
+
+      <button id="themeToggleBtn" title="다크/라이트 모드 전환" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-amber-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+        <svg id="themeIconSun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        <svg id="themeIconMoon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ================= 메인 콘텐츠 영역 ================= -->
+  <main class="flex-1 overflow-hidden relative">
+
+    <!-- 1. 라이브러리 뷰 (Library View) -->
+    <section id="view-library" class="h-full overflow-y-auto p-4 sm:p-6 max-w-7xl mx-auto">
+      <!-- 모바일/태블릿용 검색바 -->
+      <div class="lg:hidden mb-4 relative">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/></svg>
+        <input id="searchInputMobile" type="text" placeholder="곡명, 작곡가, 조성(Key), 찬송가 장 검색..." class="w-full pl-10 pr-4 py-2.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-2xl outline-none shadow-sm" />
+      </div>
+
+      <!-- 상단 요약 배너 & 필터 칩 -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900 dark:text-white">악보 라이브러리</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">총 <span id="songCountText" class="font-semibold text-indigo-600 dark:text-indigo-400">6</span>곡의 4부 합창(SATB) 악보 • PDF / 이미지 파일 업로드 가능</p>
+        </div>
+        <div class="flex items-center gap-2 overflow-x-auto pb-1" id="filterChipsContainer">
+          <!-- 필터 칩은 JS로 렌더링 -->
+        </div>
+      </div>
+
+      <!-- 악보 카드 그리드 -->
+      <div id="libraryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-10">
+        <!-- 카드들은 JS로 렌더링 -->
+      </div>
+    </section>
+
+    <!-- 2. 예배 순서 / 세트리스트 뷰 (Setlist View) -->
+    <section id="view-setlist" class="hidden h-full overflow-y-auto p-4 sm:p-6 max-w-5xl mx-auto">
+      <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm mb-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 mb-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span> 현재 활성 예배 순서
+            </span>
+            <h2 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">주일 2부 예배 - 성탄 후 첫째 주일</h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">2026년 12월 27일 • 할렐루야 찬양대 • 지휘: 김은혜 / 반주: 박지훈</p>
+          </div>
+          <button id="startWorshipModeBtn" class="px-5 py-3 rounded-2xl bg-indigo-700 hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 transition shrink-0">
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <span>예배 모드 시작</span>
+          </button>
+        </div>
+
+        <!-- 지휘자 / 반주자 전달 메모 -->
+        <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <label for="conductorNotes" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">지휘자 / 반주자 공통 메모</label>
+          <textarea id="conductorNotes" rows="2" class="w-full p-3 text-sm bg-amber-50/70 dark:bg-slate-800/80 border border-amber-200/80 dark:border-slate-700 rounded-2xl outline-none focus:border-indigo-500 text-slate-800 dark:text-slate-100 resize-none">전주 4마디 후 시작. 3절(49마디)에서 반음 상행 전조 주의! 엔딩 페르마타는 지휘자 큐 사인까지 길게 유지.</textarea>
+        </div>
+      </div>
+
+      <!-- 순서 리스트 -->
+      <div class="flex items-center justify-between mb-3 px-1">
+        <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200">찬양 순서 (<span id="setlistCount">0</span>곡)</h3>
+        <span class="text-[11px] text-slate-500 dark:text-slate-400">위/아래 버튼으로 순서를 변경할 수 있습니다</span>
+      </div>
+      <div id="setlistContainer" class="flex flex-col gap-3 pb-10">
+        <!-- 세트리스트 아이템은 JS로 렌더링 -->
+      </div>
+    </section>
+
+    <!-- 3. 악보 뷰어 (Sheet Music Viewer - 핵심 화면) -->
+    <section id="view-viewer" class="hidden h-full flex flex-col bg-slate-200/70 dark:bg-slate-950 relative overflow-hidden">
+
+      <!-- 뷰어 상단 컨트롤 바 (집중 모드 시 숨김) -->
+      <div id="viewerTopBar" class="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 transition-all duration-200">
+        <!-- 현재 곡 정보 -->
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="backToLibBtn" class="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300" title="라이브러리로 돌아가기">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <div class="truncate">
+            <div class="flex items-center gap-2">
+              <h2 id="viewerSongTitle" class="text-sm font-bold text-slate-900 dark:text-white truncate">들리는가 (Can You Hear It?)</h2>
+              <span id="viewerSongKey" class="hidden sm:inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">D Major</span>
+            </div>
+            <p id="viewerSongMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Bob Chilcott 편곡 • ♩=76 • 4부 합창 (SATB)</p>
+          </div>
+        </div>
+
+        <!-- SATB 파트 하이라이트 필터 바 -->
+        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/60 overflow-x-auto">
+          <span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 px-1.5 hidden md:inline">파트 강조</span>
+          <button data-part="ALL" class="part-btn px-2 py-1 rounded-lg text-[11px] font-bold transition bg-white dark:bg-slate-700 text-slate-800 dark:text-white shadow-sm">전체</button>
+          <button data-part="S" class="part-btn px-2 py-1 rounded-lg text-[11px] font-bold transition text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50">S 소프라노</button>
+          <button data-part="A" class="part-btn px-2 py-1 rounded-lg text-[11px] font-bold transition text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50">A 알토</button>
+          <button data-part="T" class="part-btn px-2 py-1 rounded-lg text-[11px] font-bold transition text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50">T 테너</button>
+          <button data-part="B" class="part-btn px-2 py-1 rounded-lg text-[11px] font-bold transition text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50">B 베이스</button>
+        </div>
+
+        <!-- 우측 도구 버튼: 보기 모드, 메트로놈, 집중 모드 -->
+        <div class="flex items-center gap-1.5">
+          <!-- 단면/양면 전환 -->
+          <button id="layoutToggleBtn" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 transition" title="단면 / 양면 보기 전환">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 4v16M4 4h16a1 1 0 011 1v14a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1z"/></svg>
+            <span id="layoutModeLabel" class="hidden sm:inline">1쪽 보기</span>
+          </button>
+
+          <!-- 메트로놈 토글 버튼 -->
+          <button id="metronomeToggleBtn" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition">
+            <span id="metroIndicatorDot" class="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500"></span>
+            <span class="hidden sm:inline">메트로놈</span>
+            <span id="metroBpmBadge" class="text-[10px] font-bold opacity-80">76</span>
+          </button>
+
+          <!-- 집중 모드(전체화면) 버튼 -->
+          <button id="focusModeBtn" class="p-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition" title="집중 모드 (도구 숨기기)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 내장 메트로놈 팝오버 바 -->
+      <div id="metronomePanel" class="hidden absolute top-14 right-3 z-40 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold text-slate-900 dark:text-white">내장 메트로놈</span>
+            <div id="metroBeatLights" class="flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-700"></span>
+              <span class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-700"></span>
+              <span class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-700"></span>
+              <span class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-700"></span>
+            </div>
+          </div>
+          <button id="closeMetroBtn" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="flex items-center justify-between mb-2">
+          <button id="bpmMinusBtn" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-lg">-</button>
+          <div class="text-center">
+            <div id="metroBpmValue" class="text-3xl font-bold text-indigo-700 dark:text-indigo-400 leading-none">76</div>
+            <div class="text-[10px] text-slate-500 uppercase font-semibold mt-0.5">BPM</div>
+          </div>
+          <button id="bpmPlusBtn" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-lg">+</button>
+        </div>
+        <input id="bpmSlider" type="range" min="40" max="180" value="76" class="w-full accent-indigo-600 mb-3" />
+        <div class="flex items-center gap-2">
+          <select id="beatSelect" class="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold outline-none">
+            <option value="4">4/4 박자</option>
+            <option value="3">3/4 박자</option>
+            <option value="2">2/4 박자</option>
+            <option value="6">6/8 박자</option>
+          </select>
+          <button id="metroPlayBtn" class="flex-1 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-sm transition">시작</button>
+        </div>
+      </div>
+
+      <!-- 집중 모드 해제 플로팅 버튼 -->
+      <button id="exitFocusBtn" class="hidden fixed top-3 right-3 z-50 px-3 py-1.5 rounded-full bg-slate-900/75 text-white text-xs font-semibold backdrop-blur flex items-center gap-1.5 hover:bg-slate-900 transition shadow-lg">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        <span>집중 모드 종료</span>
+      </button>
+
+      <!-- 악보 렌더링 & 필기 오버레이 캔버스 영역 -->
+      <div id="scoreViewport" class="flex-1 overflow-auto p-3 sm:p-6 flex items-start justify-center relative">
+        <div id="scoreContainerWrapper" class="relative w-full max-w-4xl transition-all duration-200 flex justify-center gap-3">
+          <!-- 악보 시트 1 (기본) -->
+          <div id="sheetCard1" class="relative w-full bg-parchment text-slate-900 rounded-xl score-sheet-shadow overflow-hidden border border-slate-300/70 dark:border-slate-700">
+            <!-- Mock 4부 합창 SVG 악보 OR 업로드된 이미지/PDF가 표시되는 영역 -->
+            <div id="scoreRenderArea1" class="w-full"></div>
+            <!-- S펜 스타일 필기 오버레이 캔버스 -->
+            <canvas id="drawCanvas1" class="absolute inset-0 w-full h-full pointer-events-none touch-none-canvas z-10"></canvas>
+          </div>
+
+          <!-- 악보 시트 2 (가로 2쪽 보기 모드일 때 표시) -->
+          <div id="sheetCard2" class="hidden relative w-full bg-parchment text-slate-900 rounded-xl score-sheet-shadow overflow-hidden border border-slate-300/70 dark:border-slate-700">
+            <div id="scoreRenderArea2" class="w-full"></div>
+            <canvas id="drawCanvas2" class="absolute inset-0 w-full h-full pointer-events-none touch-none-canvas z-10"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 뷰어 하단 툴바: 필기(S펜) 도구 & 페이지 넘김(블루투스 페달 지원) -->
+      <div id="viewerBottomBar" class="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 transition-all duration-200">
+        <!-- 좌측: 필기 / 주석 도구 바 -->
+        <div class="flex items-center gap-1.5 overflow-x-auto">
+          <button id="drawModeToggleBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 transition" title="켜면 손바닥/스크롤 대신 S펜 필기 모드로 전환됩니다">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+            <span id="drawModeLabel">필기 꺼짐</span>
+          </button>
+
+          <div id="annotationTools" class="flex items-center gap-1 opacity-50 pointer-events-none transition-opacity">
+            <button data-tool="pen" class="tool-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">펜</button>
+            <button data-tool="highlighter" class="tool-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">형광펜</button>
+            <button data-tool="eraser" class="tool-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">지우개</button>
+
+            <div class="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1"></div>
+
+            <!-- 색상 선택 -->
+            <button data-color="#e11d48" class="color-btn w-5 h-5 rounded-full bg-rose-600 ring-2 ring-offset-1 ring-indigo-500" title="빨강 (소프라노/강조)"></button>
+            <button data-color="#2563eb" class="color-btn w-5 h-5 rounded-full bg-blue-600" title="파랑 (알토/숨표)"></button>
+            <button data-color="#059669" class="color-btn w-5 h-5 rounded-full bg-emerald-600" title="초록 (테너)"></button>
+            <button data-color="#eab308" class="color-btn w-5 h-5 rounded-full bg-yellow-400" title="노랑 (형광펜)"></button>
+            <button data-color="#1e293b" class="color-btn w-5 h-5 rounded-full bg-slate-800" title="검정"></button>
+
+            <div class="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1"></div>
+
+            <button id="undoDrawBtn" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">되돌리기</button>
+            <button id="clearDrawBtn" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50">전체지움</button>
+          </div>
+        </div>
+
+        <!-- 우측: 페이지 넘김 & 블루투스 페달 안내 -->
+        <div class="flex items-center gap-2 ml-auto">
+          <span class="hidden md:inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-lg">
+            <svg class="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+            페달/키보드 ← → 지원
+          </span>
+          <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            <button id="prevPageBtn" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition disabled:opacity-40">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <span id="pageIndicator" class="px-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 tabular-nums">1 / 4</span>
+            <button id="nextPageBtn" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition disabled:opacity-40">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. 샘플 데이터 (교회 찬양대 4부 합창 SATB 레퍼토리)
+    // =========================================================================
+    const initialSongs = [
+      {
+        id: 'song-1',
+        title: '들리는가 (Can You Hear It?)',
+        composer: 'Bob Chilcott 편곡',
+        key: 'D Major',
+        bpm: 76,
+        pages: 4,
+        category: '주일예배',
+        lastUsed: '2026-12-20',
+        tags: ['성탄절', 'SATB', '강추'],
+        lyrics: ['들 리 는 가 저 하늘의', '천 사 들 의 노 래 소 리']
+      },
+      {
+        id: 'song-2',
+        title: '주님만 바라보리 (Eyes on You)',
+        composer: '이호준 곡',
+        key: 'Eb Major',
+        bpm: 68,
+        pages: 4,
+        category: '주일예배',
+        lastUsed: '2026-12-13',
+        tags: ['은혜', '전조있음', 'SATB'],
+        lyrics: ['주 님 만 바 라 보 리', '내 영 혼 의 소 망 되 신']
+      },
+      {
+        id: 'song-3',
+        title: '할렐루야 (메시아 중)',
+        composer: 'G. F. Handel',
+        key: 'D Major',
+        bpm: 112,
+        pages: 6,
+        category: '절기찬양',
+        lastUsed: '2026-12-25',
+        tags: ['고난도', '오케스트라', 'SATB'],
+        lyrics: ['할 렐 루 야 할 렐 루 야', '전 능 하 신 주 다 스 리 신 다']
+      },
+      {
+        id: 'song-4',
+        title: '온 땅아 여호와를 노래하라',
+        composer: 'Joseph M. Martin',
+        key: 'F Major',
+        bpm: 96,
+        pages: 4,
+        category: '절기찬양',
+        lastUsed: '2026-11-22',
+        tags: ['감사절', '경쾌함', 'SATB'],
+        lyrics: ['온 땅 아 여 호 와 께', '기 쁨 으 로 찬 양 하 라']
+      },
+      {
+        id: 'song-5',
+        title: '거룩한 밤 (O Holy Night)',
+        composer: 'Adolphe Adam / R. Ringwald 편',
+        key: 'Bb Major',
+        bpm: 62,
+        pages: 5,
+        category: '특송',
+        lastUsed: '2026-12-24',
+        tags: ['솔로포함', '성탄특송', 'S/A/T/B 파트연습'],
+        lyrics: ['거 룩 한 밤 별 빛 이', '찬 란 하 게 비 추 는 밤']
+      },
+      {
+        id: 'song-6',
+        title: '찬송가 310장 아 하나님의 은혜로',
+        composer: 'J. McGranahan / 4부 합창편',
+        key: 'D Major',
+        bpm: 84,
+        pages: 2,
+        category: 'S/A/T/B 파트연습',
+        lastUsed: '2026-12-06',
+        tags: ['새찬송가', '입례송', 'SATB'],
+        lyrics: ['아 하 나 님 의 은 혜 로', '이 쓸 데 없 는 자']
+      }
+    ];
+
+    const filterCategories = ['전체', '주일예배', '절기찬양', '특송', 'S/A/T/B 파트연습'];
+
+    // 앱 전역 상태
+    const state = {
+      songs: [...initialSongs],
+      setlistIds: ['song-1', 'song-2', 'song-6'],
+      activeTab: 'library',
+      activeFilter: '전체',
+      searchQuery: '',
+      currentSongId: 'song-1',
+      currentPage: 1,
+      twoPageMode: false,
+      activePart: 'ALL', // ALL, S, A, T, B
+      focusMode: false,
+      // 필기 상태
+      drawMode: false,
+      tool: 'pen', // pen, highlighter, eraser
+      color: '#e11d48',
+      strokesByKey: {}, // { `${songId}_p${page}`: [ { tool, color, width, points } ] }
+      // 업로드 파일 저장 (ObjectURL)
+      uploadedFiles: {}, // { songId: { url, type: 'image'|'pdf' } }
+      // 메트로놈 상태
+      metroPlaying: false,
+      metroBpm: 76,
+      metroBeats: 4,
+      metroCurrentBeat: 0,
+      metroTimer: null,
+      audioCtx: null
+    };
+
+    // =========================================================================
+    // 2. 유틸리티: 토스트 메시지
+    // =========================================================================
+    function showToast(msg) {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = 'px-4 py-2 rounded-full bg-slate-900/90 dark:bg-white/95 text-white dark:text-slate-900 text-xs font-semibold shadow-lg transition-all duration-300 opacity-0 translate-y-2';
+      el.textContent = msg;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('opacity-0', 'translate-y-2');
+      });
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 2200);
+    }
+
+    // =========================================================================
+    // 3. 탭 전환 및 테마
+    // =========================================================================
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      ['library', 'setlist', 'viewer'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+      });
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        if (isActive) {
+          btn.className = 'nav-tab-btn px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-sm';
+        } else {
+          btn.className = 'nav-tab-btn px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
+        }
+      });
+      if (tabName === 'viewer') {
+        renderViewer();
+        setTimeout(resizeAllCanvases, 60);
+      } else if (tabName === 'setlist') {
+        renderSetlist();
+      } else {
+        renderLibrary();
+      }
+    }
+
+    document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('themeToggleBtn').addEventListener('click', () => {
+      document.documentElement.classList.toggle('dark');
+    });
+
+    document.getElementById('backToLibBtn').addEventListener('click', () => switchTab('library'));
+
+    // =========================================================================
+    // 4. 라이브러리 렌더링 & 검색/필터
+    // =========================================================================
+    function renderFilterChips() {
+      const container = document.getElementById('filterChipsContainer');
+      container.innerHTML = filterCategories.map(cat => {
+        const active = state.activeFilter === cat;
+        return `
+          <button data-cat="${cat}" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition border ${
+            active
+              ? 'bg-indigo-700 border-indigo-700 text-white shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+          }">${cat}</button>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.filter-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeFilter = btn.dataset.cat;
+          renderFilterChips();
+          renderLibrary();
+        });
+      });
+    }
+
+    function renderLibrary() {
+      const grid = document.getElementById('libraryGrid');
+      const q = state.searchQuery.trim().toLowerCase();
+
+      const filtered = state.songs.filter(song => {
+        const matchCat = state.activeFilter === '전체' || song.category === state.activeFilter || song.tags.includes(state.activeFilter);
+        const matchQuery = !q ||
+          song.title.toLowerCase().includes(q) ||
+          song.composer.toLowerCase().includes(q) ||
+          song.key.toLowerCase().includes(q) ||
+          song.tags.some(t => t.toLowerCase().includes(q));
+        return matchCat && matchQuery;
+      });
+
+      document.getElementById('songCountText').textContent = filtered.length;
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full py-16 text-center text-slate-400 dark:text-slate-500">
+            <p class="text-sm font-semibold">검색 조건에 맞는 악보가 없습니다.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(song => {
+        const inSetlist = state.setlistIds.includes(song.id);
+        return `
+          <div class="group bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-700 transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">${song.category}</span>
+                <span class="text-[11px] font-medium text-slate-400">${song.pages}쪽</span>
+              </div>
+              <h3 class="text-base font-bold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-400 transition line-clamp-1">${song.title}</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${song.composer}</p>
+
+              <div class="flex flex-wrap items-center gap-2 mt-3 text-[11px] font-semibold">
+                <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">조성: ${song.key}</span>
+                <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">♩=${song.bpm}</span>
+                <span class="text-slate-400 font-normal ml-auto">최근: ${song.lastUsed}</span>
+              </div>
+
+              <div class="flex flex-wrap gap-1 mt-3">
+                ${song.tags.map(t => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100/80 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400">#${t}</span>`).join('')}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button data-open="${song.id}" class="open-song-btn flex-1 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-semibold transition active:scale-95">
+                악보 열기
+              </button>
+              <button data-toggle-set="${song.id}" class="toggle-setlist-btn px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                inSetlist
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }">
+                ${inSetlist ? '순서 포함됨 ✓' : '+ 예배순서'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.open-song-btn').forEach(btn => {
+        btn.addEventListener('click', () => openSongInViewer(btn.dataset.open));
+      });
+
+      grid.querySelectorAll('.toggle-setlist-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.toggleSet;
+          if (state.setlistIds.includes(id)) {
+            state.setlistIds = state.setlistIds.filter(x => x !== id);
+            showToast('예배 순서에서 제외했습니다.');
+          } else {
+            state.setlistIds.push(id);
+            showToast('예배 순서에 추가했습니다.');
+          }
+          renderLibrary();
+        });
+      });
+    }
+
+    function handleSearch(val) {
+      state.searchQuery = val;
+      document.getElementById('searchInput').value = val;
+      document.getElementById('searchInputMobile').value = val;
+      renderLibrary();
+    }
+    document.getElementById('searchInput').addEventListener('input', e => handleSearch(e.target.value));
+    document.getElementById('searchInputMobile').addEventListener('input', e => handleSearch(e.target.value));
+
+    // =========================================================================
+    // 5. 예배 순서 (Setlist) 렌더링
+    // =========================================================================
+    function renderSetlist() {
+      const container = document.getElementById('setlistContainer');
+      document.getElementById('setlistCount').textContent = state.setlistIds.length;
+
+      if (state.setlistIds.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-slate-400">
+            라이브러리에서 곡의 [+ 예배순서] 버튼을 눌러 추가해 주세요.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.setlistIds.map((id, idx) => {
+        const song = state.songs.find(s => s.id === id);
+        if (!song) return '';
+        return `
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3 shadow-sm">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-bold text-sm flex items-center justify-center shrink-0">${idx + 1}</div>
+              <div class="min-w-0">
+                <h4 class="text-sm font-bold text-slate-900 dark:text-white truncate">${song.title}</h4>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${song.composer} • ${song.key} • ♩=${song.bpm} • ${song.pages}쪽</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button data-idx="${idx}" class="move-up-btn p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 disabled:opacity-30" ${idx === 0 ? 'disabled' : ''} title="위로">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+              </button>
+              <button data-idx="${idx}" class="move-down-btn p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 disabled:opacity-30" ${idx === state.setlistIds.length - 1 ? 'disabled' : ''} title="아래로">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+              </button>
+              <button data-open="${song.id}" class="setlist-open-btn ml-1 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 transition">보기</button>
+              <button data-remove="${song.id}" class="setlist-remove-btn p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40" title="제거">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.move-up-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.idx);
+          [state.setlistIds[i - 1], state.setlistIds[i]] = [state.setlistIds[i], state.setlistIds[i - 1]];
+          renderSetlist();
+        });
+      });
+      container.querySelectorAll('.move-down-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.idx);
+          [state.setlistIds[i], state.setlistIds[i + 1]] = [state.setlistIds[i + 1], state.setlistIds[i]];
+          renderSetlist();
+        });
+      });
+      container.querySelectorAll('.setlist-open-btn').forEach(btn => {
+        btn.addEventListener('click', () => openSongInViewer(btn.dataset.open));
+      });
+      container.querySelectorAll('.setlist-remove-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.setlistIds = state.setlistIds.filter(x => x !== btn.dataset.remove);
+          renderSetlist();
+        });
+      });
+    }
+
+    document.getElementById('startWorshipModeBtn').addEventListener('click', () => {
+      if (state.setlistIds.length > 0) {
+        openSongInViewer(state.setlistIds[0]);
+        setFocusMode(true);
+        showToast('예배 모드를 시작했습니다. (집중 모드 ON)');
+      } else {
+        showToast('먼저 예배 순서에 곡을 추가해 주세요.');
+      }
+    });
+
+    // =========================================================================
+    // 6. 로컬 파일 업로드 (JPG/PNG/PDF)
+    // =========================================================================
+    document.getElementById('uploadBtn').addEventListener('click', () => {
+      document.getElementById('fileUploadInput').click();
+    });
+
+    document.getElementById('fileUploadInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const isPdf = file.type === 'application/pdf';
+      const newId = 'upload-' + Date.now();
+      const title = file.name.replace(/\.[^/.]+$/, '');
+
+      state.uploadedFiles[newId] = { url, type: isPdf ? 'pdf' : 'image' };
+      state.songs.unshift({
+        id: newId,
+        title,
+        composer: isPdf ? '업로드 PDF 악보' : '업로드 이미지 악보',
+        key: '원본 파일',
+        bpm: 80,
+        pages: 1,
+        category: '주일예배',
+        lastUsed: '방금 추가',
+        tags: ['내 파일', isPdf ? 'PDF' : 'IMG'],
+        lyrics: ['', '']
+      });
+      showToast(`"${title}" 악보가 추가되었습니다.`);
+      openSongInViewer(newId);
+      e.target.value = '';
+    });
+
+    // =========================================================================
+    // 7. 악보 뷰어: 4부 합창(SATB) Mock SVG 악보 생성
+    // =========================================================================
+    function openSongInViewer(songId) {
+      state.currentSongId = songId;
+      state.currentPage = 1;
+      const song = state.songs.find(s => s.id === songId);
+      if (song && song.bpm) {
+        state.metroBpm = song.bpm;
+        updateMetronomeUI();
+      }
+      switchTab('viewer');
+    }
+
+    function generateSATBScoreSVG(song, pageNum) {
+      const active = state.activePart;
+      const partColor = {
+        S: '#e11d48', // 빨강
+        A: '#2563eb', // 파랑
+        T: '#059669', // 초록
+        B: '#d97706'  // 주황
+      };
+      const highlightBg = {
+        S: 'rgba(225, 29, 72, 0.14)',
+        A: 'rgba(37, 99, 235, 0.14)',
+        T: 'rgba(5, 150, 105, 0.14)',
+        B: 'rgba(217, 119, 6, 0.16)'
+      };
+
+      const startMeasure = (pageNum - 1) * 4 + 1;
+      const drawSystem = (yOffset, sysIdx) => {
+        const mNum = startMeasure + sysIdx * 2;
+        const staffLines = (sy, label, partKey) => {
+          const isHL = active === partKey;
+          const stroke = active === 'ALL' ? '#1e293b' : (isHL ? partColor[partKey] : '#cbd5e1');
+          const noteColor = active === 'ALL' ? '#0f172a' : (isHL ? partColor[partKey] : '#cbd5e1');
+          let lines = '';
+          if (isHL) {
+            lines += `<rect x="48" y="${sy - 6}" width="704" height="44" rx="6" fill="${highlightBg[partKey]}" />`;
+          }
+          for (let i = 0; i < 5; i++) {
+            lines += `<line x1="65" y1="${sy + i * 8}" x2="745" y2="${sy + i * 8}" stroke="${stroke}" stroke-width="${isHL ? 1.4 : 1}" />`;
+          }
+          // 파트 라벨 (S/A/T/B)
+          lines += `<text x="56" y="${sy + 20}" text-anchor="end" font-size="13" font-weight="700" fill="${isHL ? partColor[partKey] : '#475569'}">${label}</text>`;
+          // 음표 모형 (페이지와 시스템별로 자연스럽게 배치)
+          const seed = (pageNum * 7 + sysIdx * 3 + label.charCodeAt(0)) % 4;
+          const notesX = [135, 200, 265, 330, 425, 495, 565, 635];
+          const notesY = [
+            [8, 16, 12, 4, 16, 20, 12, 8],
+            [20, 24, 16, 20, 24, 28, 20, 16],
+            [12, 8, 16, 12, 8, 16, 20, 12],
+            [24, 28, 20, 24, 28, 16, 24, 28]
+          ][seed];
+
+          notesX.forEach((nx, idx) => {
+            const ny = sy + notesY[idx];
+            lines += `<ellipse cx="${nx}" cy="${ny}" rx="5.5" ry="4" transform="rotate(-18 ${nx} ${ny})" fill="${noteColor}" />`;
+            // 기둥 (S/T 위, A/B 아래)
+            if (partKey === 'S' || partKey === 'T') {
+              lines += `<line x1="${nx + 4.8}" y1="${ny}" x2="${nx + 4.8}" y2="${ny - 24}" stroke="${noteColor}" stroke-width="1.4" />`;
+            } else {
+              lines += `<line x1="${nx - 4.8}" y1="${ny}" x2="${nx - 4.8}" y2="${ny + 24}" stroke="${noteColor}" stroke-width="1.4" />`;
+            }
+          });
+          return lines;
+        };
+
+        const lyricLine = (song.lyrics && song.lyrics[sysIdx % song.lyrics.length]) || '찬 양 하 세 주 님 의 이 름 을';
+        return `
+          <g transform="translate(0, ${yOffset})">
+            <!-- 마디 번호 -->
+            <text x="65" y="-10" font-size="11" font-weight="600" fill="#64748b">${mNum}</text>
+            <text x="395" y="-10" font-size="11" font-weight="600" fill="#64748b">${mNum + 1}</text>
+            <!-- 좌측 묶음 세로선 -->
+            <line x1="65" y1="0" x2="65" y2="272" stroke="#1e293b" stroke-width="2.5" />
+            <!-- 중간 마디선 -->
+            <line x1="390" y1="0" x2="390" y2="272" stroke="#475569" stroke-width="1.3" />
+            <!-- 우측 끝선 -->
+            <line x1="745" y1="0" x2="745" y2="272" stroke="#1e293b" stroke-width="2" />
+
+            ${staffLines(0, 'S', 'S')}
+            ${staffLines(78, 'A', 'A')}
+            <!-- 가사 -->
+            <text x="135" y="140" font-size="12" font-family="Noto Serif KR, serif" fill="#334155" letter-spacing="18">${lyricLine}</text>
+            ${staffLines(162, 'T', 'T')}
+            ${staffLines(240, 'B', 'B')}
+          </g>
+        `;
+      };
+
+      return `
+        <svg viewBox="0 0 800 1060" class="w-full h-auto block select-none">
+          <!-- 상단 제목 (1쪽일 때 크게 표시) -->
+          ${pageNum === 1 ? `
+            <text x="400" y="68" text-anchor="middle" font-size="28" font-weight="700" font-family="Noto Serif KR, serif" fill="#0f172a">${song.title}</text>
+            <text x="400" y="96" text-anchor="middle" font-size="13" fill="#475569">4부 합창 (SATB) • ${song.key} • ♩=${song.bpm}</text>
+            <text x="745" y="112" text-anchor="end" font-size="12" font-weight="600" fill="#334155">${song.composer}</text>
+          ` : `
+            <text x="65" y="55" font-size="12" font-weight="600" fill="#64748b">${song.title}</text>
+            <text x="745" y="55" text-anchor="end" font-size="12" font-weight="700" fill="#334155">- ${pageNum} -</text>
+          `}
+
+          ${drawSystem(150, 0)}
+          ${drawSystem(480, 1)}
+
+          <!-- 하단 리허설/페이지 안내 -->
+          <text x="400" y="1025" text-anchor="middle" font-size="11" fill="#94a3b8">${pageNum} / ${song.pages} • 찬양대 악보함 SATB</text>
+        </svg>
+      `;
+    }
+
+    function renderSingleSheet(areaEl, song, pageNum) {
+      const uploaded = state.uploadedFiles[song.id];
+      if (uploaded) {
+        if (uploaded.type === 'pdf') {
+          areaEl.innerHTML = `<iframe src="${uploaded.url}" class="w-full h-[78vh] border-0 bg-white"></iframe>`;
+        } else {
+          areaEl.innerHTML = `<img src="${uploaded.url}" alt="${song.title}" class="w-full h-auto block" />`;
+        }
+      } else {
+        areaEl.innerHTML = generateSATBScoreSVG(song, pageNum);
+      }
+    }
+
+    function renderViewer() {
+      const song = state.songs.find(s => s.id === state.currentSongId) || state.songs[0];
+      if (!song) return;
+
+      document.getElementById('viewerSongTitle').textContent = song.title;
+      document.getElementById('viewerSongKey').textContent = song.key;
+      document.getElementById('viewerSongMeta').textContent = `${song.composer} • ♩=${song.bpm} • 4부 합창 (SATB)`;
+
+      const wrapper = document.getElementById('scoreContainerWrapper');
+      const card2 = document.getElementById('sheetCard2');
+
+      renderSingleSheet(document.getElementById('scoreRenderArea1'), song, state.currentPage);
+
+      if (state.twoPageMode && state.currentPage < song.pages) {
+        wrapper.classList.remove('max-w-4xl');
+        wrapper.classList.add('max-w-7xl');
+        card2.classList.remove('hidden');
+        renderSingleSheet(document.getElementById('scoreRenderArea2'), song, state.currentPage + 1);
+      } else {
+        wrapper.classList.add('max-w-4xl');
+        wrapper.classList.remove('max-w-7xl');
+        card2.classList.add('hidden');
+      }
+
+      document.getElementById('pageIndicator').textContent = state.twoPageMode && state.currentPage < song.pages
+        ? `${state.currentPage}-${state.currentPage + 1} / ${song.pages}`
+        : `${state.currentPage} / ${song.pages}`;
+
+      document.getElementById('prevPageBtn').disabled = state.currentPage <= 1;
+      document.getElementById('nextPageBtn').disabled = state.twoPageMode
+        ? state.currentPage >= song.pages - 1
+        : state.currentPage >= song.pages;
+
+      // 파트 버튼 활성화 UI 업데이트
+      document.querySelectorAll('.part-btn').forEach(btn => {
+        const isAct = btn.dataset.part === state.activePart;
+        btn.classList.toggle('bg-white', isAct);
+        btn.classList.toggle('dark:bg-slate-700', isAct);
+        btn.classList.toggle('shadow-sm', isAct);
+        btn.classList.toggle('ring-1', isAct);
+        btn.classList.toggle('ring-slate-200', isAct);
+      });
+
+      setTimeout(resizeAllCanvases, 30);
+    }
+
+    // 파트 하이라이트 전환
+    document.querySelectorAll('.part-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activePart = btn.dataset.part;
+        renderViewer();
+      });
+    });
+
+    // 단면 / 양면 보기 전환
+    document.getElementById('layoutToggleBtn').addEventListener('click', () => {
+      state.twoPageMode = !state.twoPageMode;
+      document.getElementById('layoutModeLabel').textContent = state.twoPageMode ? '2쪽 보기' : '1쪽 보기';
+      renderViewer();
+    });
+
+    // 페이지 넘김 함수
+    function goPrevPage() {
+      const step = state.twoPageMode ? 2 : 1;
+      if (state.currentPage > 1) {
+        state.currentPage = Math.max(1, state.currentPage - step);
+        renderViewer();
+      }
+    }
+    function goNextPage() {
+      const song = state.songs.find(s => s.id === state.currentSongId);
+      if (!song) return;
+      const step = state.twoPageMode ? 2 : 1;
+      if (state.currentPage + step <= song.pages || (!state.twoPageMode && state.currentPage < song.pages)) {
+        state.currentPage = Math.min(song.pages, state.currentPage + step);
+        renderViewer();
+      }
+    }
+    document.getElementById('prevPageBtn').addEventListener('click', goPrevPage);
+    document.getElementById('nextPageBtn').addEventListener('click', goNextPage);
+
+    // 블루투스 페이지 터너 페달 지원 (좌/우 화살표, PageUp/PageDown)
+    window.addEventListener('keydown', (e) => {
+      if (state.activeTab !== 'viewer') return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        goNextPage();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        goPrevPage();
+      }
+    });
+
+    // 집중 모드 (Fullscreen / Distraction-free)
+    function setFocusMode(enabled) {
+      state.focusMode = enabled;
+      document.getElementById('topAppBar').classList.toggle('hidden', enabled);
+      document.getElementById('viewerTopBar').classList.toggle('hidden', enabled);
+      document.getElementById('viewerBottomBar').classList.toggle('hidden', enabled);
+      document.getElementById('exitFocusBtn').classList.toggle('hidden', !enabled);
+      setTimeout(resizeAllCanvases, 50);
+    }
+    document.getElementById('focusModeBtn').addEventListener('click', () => setFocusMode(true));
+    document.getElementById('exitFocusBtn').addEventListener('click', () => setFocusMode(false));
+
+    // =========================================================================
+    // 8. S펜 / 스타일러스 필기 오버레이 캔버스
+    // =========================================================================
+    function getStrokeKey(pageOffset) {
+      return `${state.currentSongId}_p${state.currentPage + pageOffset}`;
+    }
+
+    function resizeCanvas(canvasId, areaId, pageOffset) {
+      const canvas = document.getElementById(canvasId);
+      const area = document.getElementById(areaId);
+      if (!canvas || !area) return;
+      const rect = area.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      redrawCanvas(canvas, pageOffset);
+    }
+
+    function resizeAllCanvases() {
+      resizeCanvas('drawCanvas1', 'scoreRenderArea1', 0);
+      if (state.twoPageMode) {
+        resizeCanvas('drawCanvas2', 'scoreRenderArea2', 1);
+      }
+    }
+
+    window.addEventListener('resize', resizeAllCanvases);
+
+    function redrawCanvas(canvas, pageOffset) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const strokes = state.strokesByKey[getStrokeKey(pageOffset)] || [];
+      strokes.forEach(s => {
+        if (s.points.length < 2) return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        if (s.tool === 'eraser') {
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.lineWidth = 22;
+        } else if (s.tool === 'highlighter') {
+          ctx.globalAlpha = 0.35;
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 18;
+        } else {
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 2.8;
+        }
+        ctx.moveTo(s.points[0].x * canvas.width, s.points[0].y * canvas.height);
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i].x * canvas.width, s.points[i].y * canvas.height);
+        }
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    function setupDrawingEvents(canvasId, pageOffset) {
+      const canvas = document.getElementById(canvasId);
+      let isDrawing = false;
+      let currentStroke = null;
+
+      const getNormPos = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+          x: (clientX - rect.left) / rect.width,
+          y: (clientY - rect.top) / rect.height
+        };
+      };
+
+      const start = (e) => {
+        if (!state.drawMode) return;
+        e.preventDefault();
+        isDrawing = true;
+        const key = getStrokeKey(pageOffset);
+        if (!state.strokesByKey[key]) state.strokesByKey[key] = [];
+        currentStroke = { tool: state.tool, color: state.color, points: [getNormPos(e)] };
+        state.strokesByKey[key].push(currentStroke);
+      };
+
+      const move = (e) => {
+        if (!isDrawing || !currentStroke) return;
+        e.preventDefault();
+        currentStroke.points.push(getNormPos(e));
+        redrawCanvas(canvas, pageOffset);
+      };
+
+      const end = () => {
+        isDrawing = false;
+        currentStroke = null;
+      };
+
+      canvas.addEventListener('pointerdown', start);
+      canvas.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', end);
+    }
+
+    setupDrawingEvents('drawCanvas1', 0);
+    setupDrawingEvents('drawCanvas2', 1);
+
+    // 필기 모드(손바닥 무시) 토글
+    document.getElementById('drawModeToggleBtn').addEventListener('click', () => {
+      state.drawMode = !state.drawMode;
+      const btn = document.getElementById('drawModeToggleBtn');
+      const tools = document.getElementById('annotationTools');
+      const c1 = document.getElementById('drawCanvas1');
+      const c2 = document.getElementById('drawCanvas2');
+
+      if (state.drawMode) {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-indigo-600 bg-indigo-700 text-white shadow-sm transition';
+        document.getElementById('drawModeLabel').textContent = 'S펜 필기 ON';
+        tools.classList.remove('opacity-50', 'pointer-events-none');
+        c1.classList.remove('pointer-events-none');
+        c2.classList.remove('pointer-events-none');
+        showToast('필기 모드가 켜졌습니다. 악보 위에 바로 필기하세요.');
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 transition';
+        document.getElementById('drawModeLabel').textContent = '필기 꺼짐';
+        tools.classList.add('opacity-50', 'pointer-events-none');
+        c1.classList.add('pointer-events-none');
+        c2.classList.add('pointer-events-none');
+      }
+    });
+
+    // 펜 / 형광펜 / 지우개 선택
+    document.querySelectorAll('.tool-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tool = btn.dataset.tool;
+        document.querySelectorAll('.tool-btn').forEach(b => {
+          const active = b.dataset.tool === state.tool;
+          b.className = active
+            ? 'tool-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300'
+            : 'tool-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800';
+        });
+      });
+    });
+
+    // 색상 선택
+    document.querySelectorAll('.color-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.color = btn.dataset.color;
+        document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-offset-1', 'ring-indigo-500'));
+        btn.classList.add('ring-2', 'ring-offset-1', 'ring-indigo-500');
+      });
+    });
+
+    // 되돌리기 & 전체 지우기
+    document.getElementById('undoDrawBtn').addEventListener('click', () => {
+      const k1 = getStrokeKey(0);
+      if (state.strokesByKey[k1] && state.strokesByKey[k1].length > 0) {
+        state.strokesByKey[k1].pop();
+        redrawCanvas(document.getElementById('drawCanvas1'), 0);
+      }
+    });
+    document.getElementById('clearDrawBtn').addEventListener('click', () => {
+      state.strokesByKey[getStrokeKey(0)] = [];
+      redrawCanvas(document.getElementById('drawCanvas1'), 0);
+      showToast('현재 페이지 필기를 모두 지웠습니다.');
+    });
+
+    // =========================================================================
+    // 9. 내장 메트로놈 (Web Audio API)
+    // =========================================================================
+    function updateMetronomeUI() {
+      document.getElementById('metroBpmValue').textContent = state.metroBpm;
+      document.getElementById('metroBpmBadge').textContent = state.metroBpm;
+      document.getElementById('bpmSlider').value = state.metroBpm;
+    }
+
+    function playClick(isAccent) {
+      if (!state.audioCtx) {
+        state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      const osc = state.audioCtx.createOscillator();
+      const gain = state.audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = isAccent ? 1050 : 750;
+      gain.gain.setValueAtTime(isAccent ? 0.35 : 0.2, state.audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.06);
+      osc.connect(gain);
+      gain.connect(state.audioCtx.destination);
+      osc.start();
+      osc.stop(state.audioCtx.currentTime + 0.06);
+    }
+
+    function tickMetronome() {
+      const isAccent = state.metroCurrentBeat === 0;
+      playClick(isAccent);
+
+      const dot = document.getElementById('metroIndicatorDot');
+      dot.className = `w-2.5 h-2.5 rounded-full ${isAccent ? 'bg-rose-500' : 'bg-indigo-500'} beat-active`;
+      setTimeout(() => dot.classList.remove('beat-active'), 180);
+
+      const lights = document.getElementById('metroBeatLights').children;
+      for (let i = 0; i < lights.length; i++) {
+        lights[i].className = i === state.metroCurrentBeat
+          ? `w-2.5 h-2.5 rounded-full ${isAccent ? 'bg-rose-500' : 'bg-indigo-500'}`
+          : 'w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-700';
+      }
+
+      state.metroCurrentBeat = (state.metroCurrentBeat + 1) % state.metroBeats;
+    }
+
+    function toggleMetronomePlay() {
+      const btn = document.getElementById('metroPlayBtn');
+      if (state.metroPlaying) {
+        clearInterval(state.metroTimer);
+        state.metroPlaying = false;
+        btn.textContent = '시작';
+        btn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+        btn.classList.add('bg-indigo-700', 'hover:bg-indigo-800');
+        document.getElementById('metroIndicatorDot').className = 'w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500';
+      } else {
+        state.metroCurrentBeat = 0;
+        tickMetronome();
+        state.metroTimer = setInterval(tickMetronome, (60 / state.metroBpm) * 1000);
+        state.metroPlaying = true;
+        btn.textContent = '정지';
+        btn.classList.remove('bg-indigo-700', 'hover:bg-indigo-800');
+        btn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+      }
+    }
+
+    function restartMetroIfPlaying() {
+      if (state.metroPlaying) {
+        clearInterval(state.metroTimer);
+        state.metroTimer = setInterval(tickMetronome, (60 / state.metroBpm) * 1000);
+      }
+    }
+
+    document.getElementById('metronomeToggleBtn').addEventListener('click', () => {
+      document.getElementById('metronomePanel').classList.toggle('hidden');
+    });
+    document.getElementById('closeMetroBtn').addEventListener('click', () => {
+      document.getElementById('metronomePanel').classList.add('hidden');
+    });
+    document.getElementById('metroPlayBtn').addEventListener('click', toggleMetronomePlay);
+    document.getElementById('bpmSlider').addEventListener('input', (e) => {
+      state.metroBpm = Number(e.target.value);
+      updateMetronomeUI();
+      restartMetroIfPlaying();
+    });
+    document.getElementById('bpmMinusBtn').addEventListener('click', () => {
+      state.metroBpm = Math.max(40, state.metroBpm - 2);
+      updateMetronomeUI();
+      restartMetroIfPlaying();
+    });
+    document.getElementById('bpmPlusBtn').addEventListener('click', () => {
+      state.metroBpm = Math.min(180, state.metroBpm + 2);
+      updateMetronomeUI();
+      restartMetroIfPlaying();
+    });
+    document.getElementById('beatSelect').addEventListener('change', (e) => {
+      state.metroBeats = Number(e.target.value);
+      state.metroCurrentBeat = 0;
+    });
+
+    // 초기화 실행
+    renderFilterChips();
+    renderLibrary();
+    renderSetlist();
+    updateMetronomeUI();
+  </script>
+</body>
+</html>
